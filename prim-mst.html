@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Prim 最小生成树交互模拟器</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh;color:#fff;padding:20px}
+.container{max-width:1100px;margin:0 auto}
+h1{text-align:center;margin-bottom:10px;background:linear-gradient(90deg,#f7971e,#ffd200);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+.sub{text-align:center;color:#aaa;margin-bottom:30px}
+.card{background:rgba(255,255,255,.06);border-radius:12px;padding:24px;margin-bottom:20px;border:1px solid rgba(255,255,255,.08)}
+.card h3{color:#ffd200;margin-bottom:12px}
+.row{display:flex;gap:20px;flex-wrap:wrap}
+.col{flex:1;min-width:280px}
+.btn{padding:8px 18px;border-radius:8px;border:none;cursor:pointer;font-size:13px;font-weight:600;transition:all .2s}
+.btn-primary{background:linear-gradient(135deg,#f7971e,#ffd200);color:#000}
+.btn-primary:hover{transform:translateY(-2px)}
+.btn-secondary{background:rgba(255,255,255,.1);color:#fff}
+.btn-danger{background:rgba(255,50,50,.3);color:#ff6b6b}
+.btn-sm{padding:4px 10px;font-size:11px}
+.btn-row{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+select{padding:6px 10px;border-radius:6px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.3);color:#fff;font-size:13px;margin:0 4px}
+.graph-area{width:100%;height:300px;background:rgba(0,0,0,.2);border-radius:8px;border:1px solid rgba(255,255,255,.08);margin:10px 0}
+.graph-svg{width:100%;height:100%}
+.status-bar{padding:8px;background:rgba(0,0,0,.3);border-radius:6px;font-size:.9em;color:#ccc;margin:8px 0;display:flex;justify-content:space-between;flex-wrap:wrap}
+.candidate-table{width:100%;border-collapse:collapse;margin:8px 0;font-size:13px}
+.candidate-table th,.candidate-table td{padding:5px 8px;text-align:center;border:1px solid rgba(255,255,255,.08)}
+.candidate-table th{color:#ffd200;background:rgba(247,151,30,.1)}
+.candidate-table .min{border:2px solid #4cff88;background:rgba(0,200,80,.1);font-weight:600}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>🌲 Prim 最小生成树交互模拟器</h1>
+<p class="sub">自定义起点 · 自动筛选最小权边 · 逐步生长</p>
+<div class="row">
+<div class="col">
+<div class="card"><h3>📐 选择图</h3>
+<select id="graphSelect" onchange="loadGraph()">
+<option value="g1">图 1 (5节点)</option>
+<option value="g2">图 2 (6节点)</option>
+</select>
+</div>
+<div class="card"><h3>🎯 起点</h3>
+<select id="startVertex"></select>
+<button class="btn btn-primary btn-sm" onclick="initPrim()" style="margin-top:8px">初始化 Prim</button>
+</div>
+</div>
+<div class="col">
+<div class="card"><h3>📊 控制</h3>
+<div class="btn-row">
+<button class="btn btn-primary btn-sm" id="nextBtn" onclick="nextPrim()" disabled>▶ 下一步</button>
+<button class="btn btn-secondary btn-sm" onclick="autoPrim()">▶▶ 自动</button>
+<button class="btn btn-danger btn-sm" onclick="resetPrim()">↺ 重置</button>
+</div>
+</div>
+</div>
+</div>
+<div class="row">
+<div class="col" style="flex:2">
+<div class="card"><h3>🕸️ 图</h3><div class="graph-area"><svg class="graph-svg" id="graphSvg"></svg></div></div>
+</div>
+<div class="col">
+<div class="card"><h3>📋 候选边</h3><div id="candidateTable"></div></div>
+</div>
+</div>
+<div class="card"><div id="statusBar" class="status-bar"><span>选择起点后初始化</span></div></div>
+</div>
+<script>
+const graphData = {
+    g1: {
+        vertices: ['A','B','C','D','E'],
+        edges: [['A','B',4],['A','C',2],['B','C',1],['B','D',5],['C','D',8],['C','E',10],['D','E',2],['B','E',6]],
+        positions: { A: [100,60], B: [350,60], C: [220,160], D: [350,260], E: [100,260] }
+    },
+    g2: {
+        vertices: ['A','B','C','D','E','F'],
+        edges: [['A','B',7],['A','D',5],['B','C',8],['B','D',9],['B','E',7],['C','E',5],['D','E',15],['D','F',6],['E','F',8],['A','F',3]],
+        positions: { A: [200,30], B: [350,100], C: [350,230], D: [200,300], E: [80,230], F: [80,100] }
+    }
+};
+
+let graph = null;
+let primState = null;
+
+function loadGraph() {
+    const key = document.getElementById('graphSelect').value;
+    graph = JSON.parse(JSON.stringify(graphData[key]));
+    for (const v of graph.vertices) graph.positions[v] = { x: graph.positions[v][0], y: graph.positions[v][1] };
+    const sel = document.getElementById('startVertex');
+    sel.innerHTML = graph.vertices.map(v => `<option value="${v}">${v}</option>`).join('');
+    primState = null;
+    renderGraph([], [], '');
+    document.getElementById('nextBtn').disabled = true;
+    document.getElementById('statusBar').innerHTML = '<span>选择起点后点击"初始化 Prim"</span>';
+    document.getElementById('candidateTable').innerHTML = '';
+}
+
+function initPrim() {
+    const start = document.getElementById('startVertex').value;
+    if (!graph || !start) return;
+    primState = {
+        start,
+        inTree: new Set([start]),
+        edges: [],
+        candidates: [],
+        totalWeight: 0,
+        done: false,
+        step: 0
+    };
+    updateCandidates();
+    document.getElementById('nextBtn').disabled = false;
+    renderPrim();
+}
+
+function updateCandidates() {
+    if (!primState) return;
+    const state = primState;
+    const candidates = [];
+    for (const e of graph.edges) {
+        const [u, v, w] = e;
+        const inU = state.inTree.has(u), inV = state.inTree.has(v);
+        if (inU && !inV) candidates.push({ edge: e, from: u, to: v, w });
+        else if (inV && !inU) candidates.push({ edge: e, from: v, to: u, w });
+    }
+    candidates.sort((a, b) => a.w - b.w);
+    state.candidates = candidates;
+}
+
+function nextPrim() {
+    if (!primState || primState.done) return;
+    const state = primState;
+    updateCandidates();
+    if (state.candidates.length === 0) {
+        state.done = true;
+        renderPrim();
+        return;
+    }
+    const minEdge = state.candidates[0];
+    state.edges.push(minEdge.edge);
+    state.inTree.add(minEdge.to);
+    state.totalWeight += minEdge.w;
+    state.step++;
+    if (state.inTree.size === graph.vertices.length) state.done = true;
+    updateCandidates();
+    renderPrim();
+}
+
+function resetPrim() {
+    if (graph) initPrim();
+}
+
+function autoPrim() {
+    if (!primState || primState.done) return;
+    const interval = setInterval(() => {
+        if (!primState || primState.done) { clearInterval(interval); return; }
+        nextPrim();
+    }, 700);
+}
+
+function renderGraph(treeEdges, candidates, minEdgeKey) {
+    const svg = document.getElementById('graphSvg');
+    const w = 500, h = 300;
+    if (!graph) return;
+    let content = '';
+    for (const e of graph.edges) {
+        const p1 = graph.positions[e[0]], p2 = graph.positions[e[1]];
+        const inTree = treeEdges.some(te => te[0]===e[0]&&te[1]===e[1]||te[0]===e[1]&&te[1]===e[0]);
+        const isCandidate = candidates.some(c => c.edge[0]===e[0]&&c.edge[1]===e[1]||c.edge[0]===e[1]&&c.edge[1]===e[0]);
+        const isMin = minEdgeKey === `${e[0]}-${e[1]}` || minEdgeKey === `${e[1]}-${e[0]}`;
+        content += `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}"
+            stroke="${inTree ? '#4cff88' : isMin ? '#ffd200' : isCandidate ? 'rgba(255,200,0,.3)' : 'rgba(255,255,255,.08)'}"
+            stroke-width="${inTree || isMin ? 4 : isCandidate ? 2.5 : 1}"/>`;
+    }
+    for (const v of graph.vertices) {
+        const p = graph.positions[v];
+        const inTree = primState?.inTree?.has(v);
+        content += `<circle cx="${p.x}" cy="${p.y}" r="16"
+            fill="${inTree ? 'rgba(0,200,80,.2)' : 'rgba(247,151,30,.15)'}"
+            stroke="${inTree ? '#4cff88' : '#ffd200'}" stroke-width="${inTree ? 3 : 2}"/>`;
+        content += `<text x="${p.x}" y="${p.y+4}" text-anchor="middle" fill="#fff" font-size="12" font-weight="600">${v}</text>`;
+    }
+    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    svg.innerHTML = content;
+}
+
+function renderPrim() {
+    if (!primState) return;
+    const state = primState;
+    const minEdge = state.candidates.length > 0 ? state.candidates[0] : null;
+    renderGraph(state.edges, state.candidates, minEdge ? `${minEdge.edge[0]}-${minEdge.edge[1]}` : '');
+
+    // Candidates table
+    let cHtml = '';
+    if (state.candidates.length > 0) {
+        cHtml = '<table class="candidate-table"><tr><th>边</th><th>权</th><th>状态</th></tr>';
+        state.candidates.forEach((c, i) => {
+            const isMin = i === 0;
+            cHtml += `<tr class="${isMin ? 'min' : ''}">
+                <td>${c.from} → ${c.to}</td>
+                <td>${c.w}</td>
+                <td>${isMin ? '✅ 最小' : ''}</td>
+            </tr>`;
+        });
+        cHtml += '</table>';
+    } else {
+        cHtml = '<p style="color:#888;font-size:.85em">无候选边</p>';
+    }
+    document.getElementById('candidateTable').innerHTML = cHtml;
+
+    // Status
+    document.getElementById('statusBar').innerHTML = `
+        <span>已选: ${state.edges.length}/${graph.vertices.length-1} · 树中顶点: ${state.inTree.size}/${graph.vertices.length} · 总权: <span style="color:#4cff88">${state.totalWeight}</span></span>
+        <span>${state.done ? '✅ 最小生成树完成!' : `▶ 步 ${state.step}: 从 ${state.start} 开始生长`}</span>`;
+}
+
+window.onload = loadGraph;
+</script>
+</body>
+</html>
